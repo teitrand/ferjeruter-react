@@ -17,21 +17,18 @@
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,560;9..144,700&family=Outfit:wght@400;500;600&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="assets/styles.css?v=84">
   <!-- Privacy-friendly analytics by Plausible -->
-  <script async src="https://plausible.io/js/pa-zLwKfsUV57HIZfM4j6wLS.js"></script>
   <script>
-    window.plausible=window.plausible||function(){(plausible.q=plausible.q||[]).push(arguments)},plausible.init=plausible.init||function(i){plausible.o=i||{}};
-    plausible.init({
-      transformRequest: function (payload) {
-        try {
-          var host = location.hostname;
-          var path = location.pathname || "";
-          if (host === "localhost" || host === "127.0.0.1" || path.indexOf("/dev/") !== -1) {
-            return null;
-          }
-        } catch (e) {}
-        return payload;
-      },
-      customProperties: function () {
+    (function () {
+      var skip = false;
+      try {
+        var host = location.hostname;
+        var path = location.pathname || "";
+        if (host === "localhost" || host === "127.0.0.1" || path.indexOf("/dev/") !== -1) {
+          skip = true;
+        }
+      } catch (e) {}
+      window.plausible = window.plausible || function () { (plausible.q = plausible.q || []).push(arguments); };
+      function customProperties() {
         var lang = "nn";
         var app = "web";
         var route = "standal-trandal";
@@ -45,7 +42,25 @@
         } catch (e) {}
         return { lang: lang, app: app, route: route };
       }
-    });
+      function transformRequest(payload) {
+        return skip ? null : payload;
+      }
+      window.plausible.init = window.plausible.init || function (i) { plausible.o = i || {}; };
+      plausible.init({
+        transformRequest: transformRequest,
+        customProperties: customProperties
+      });
+      if (skip) return;
+      var s = document.createElement("script");
+      s.defer = true;
+      s.setAttribute("data-domain", "ruter.trandal.org");
+      s.setAttribute("data-api", "https://stats.trandal.org/api/event");
+      s.src = "https://stats.trandal.org/js/script.manual.js";
+      s.onload = function () {
+        window.plausible("pageview", { props: customProperties() });
+      };
+      document.head.appendChild(s);
+    })();
   </script>
   <script>
     (function () {
