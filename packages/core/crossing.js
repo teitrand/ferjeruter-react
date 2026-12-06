@@ -755,9 +755,28 @@ function onReposition(fix, fromQuay, toQuay) {
   return Boolean(a && b) && segmentPosition(fix.latitude, fix.longitude, a, b).distM <= REPOSITION_CORRIDOR_M;
 }
 
+/** Fersk AIS i fart som passar ein tur: «Ferja er på veg mot Y». */
+function underwayFromAis(running, skipped, best, now, nowMs) {
+  if (!best || best.speedKn == null || best.speedKn < AT_QUAY_MAX_KN) return null;
+  const hit = matchAisCrossing(running, skipped, best, { nowMs });
+  if (!hit) return null;
+  return {
+    at: now,
+    underway: true,
+    text: t("status.underwayTo", { dest: hit.leg.to }),
+    position: "ais",
+  };
+}
+
 /** Mot-seiingane over: ny status når AIS og rutetabellen er usamde, elles same objekt. */
 function overrideFromPosition(status, { running, skipped, fixes, quays, now, nowMs }) {
-  if (!status || status.signal || status.cancelled) return status;
+  if (!status) return status;
+  // Signaltur eller avlyst: berre fersk AIS i fart med treff overstyrer kortteksten. Andre AIS-motseiingar (kai, utanfor ruta, ekstratur) rører han ikkje.
+  if (status.signal || status.cancelled) {
+    const best = bestFix(fixes, nowMs);
+    if (!best || best.source !== "ais" || fixFreshness(best, nowMs) !== "live") return status;
+    return underwayFromAis(running, skipped, best, now, nowMs) || status;
+  }
   // AIS seier at ferja er utanfor ruta: det vinn over rutetabellen, òg når AIS-meldinga er nokre minutt gammal.
   const away = outsideFix(fixes, nowMs);
   // På veg til ei kai på ruta etter AIS-destinasjonen: same tekst som «No»-kortet. Berre visning, statusen er framleis «utanfor».
@@ -807,22 +826,14 @@ function overrideFromPosition(status, { running, skipped, fixes, quays, now, now
     };
   }
   if (status.underway) return status;
-  if (best.speedKn != null && best.speedKn < AT_QUAY_MAX_KN) return status;
-  const hit = matchAisCrossing(running, skipped, best, { nowMs });
-  if (!hit) {
-    // Fersk AIS i fart i ruteområdet, men ingen planlagd tur passar (ekstratur, eller meir enn 10 min forseinka): ikkje
-    // «ligg til kai» eller «ferdig for dagen», og ikkje ein påstått tur.
-    if (best.speedKn != null && best.speedKn >= AT_QUAY_MAX_KN && !status.underway) {
-      return { at: now, underway: false, unscheduled: true, short: t("status.unscheduled"), text: `${t("status.unscheduled")}.`, position: "ais" };
-    }
-    return status;
+  const underway = underwayFromAis(running, skipped, best, now, nowMs);
+  if (underway) return underway;
+  // Fersk AIS i fart i ruteområdet, men ingen planlagd tur passar (ekstratur, eller meir enn 10 min forseinka): ikkje
+  // «ligg til kai» eller «ferdig for dagen», og ikkje ein påstått tur.
+  if (best.speedKn != null && best.speedKn >= AT_QUAY_MAX_KN && !status.underway) {
+    return { at: now, underway: false, unscheduled: true, short: t("status.unscheduled"), text: `${t("status.unscheduled")}.`, position: "ais" };
   }
-  return {
-    at: now,
-    underway: true,
-    text: t("status.underwayTo", { dest: hit.leg.to }),
-    position: "ais",
-  };
+  return status;
 }
 
 /**
@@ -830,8 +841,9 @@ function overrideFromPosition(status, { running, skipped, fixes, quays, now, now
  * statusen frå rutetabellen (og Entur-beviset), vinn AIS. Rører berre mot-seiingar:
  *  - rutetabellen seier «på veg», AIS seier ved kai (innanfor 250 m, < 0,5 kn): «Ferja ligg til kai på X»
  *  - rutetabellen seier ved kai, AIS viser ferja i fart på ein tur: «Ferja er på veg mot Y»
- * Elles (same syn, ingen AIS, eldre AIS, Entur som kjelde, signalturar) blir statusen uendra: Entur gjev alt
- * forseinking og bevis gjennom currentStatus. Pur: `running` er runningLegs, `quays` knownQuays.
+ * Elles (same syn, ingen AIS, eldre AIS, Entur som kjelde) blir statusen uendra: Entur gjev alt
+ * forseinking og bevis gjennom currentStatus. Signaltur eller avlyst vert berre rørt når fersk AIS
+ * er i fart og passar ein tur («på veg mot Y»). Pur: `running` er runningLegs, `quays` knownQuays.
  *
  * @param {object|null} status   currentStatus
  * @returns {object|null}        statusen, med `atQuay` (kaia fersk AIS viser ferja ved) når AIS er ved kai
