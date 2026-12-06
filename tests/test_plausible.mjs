@@ -28,7 +28,10 @@ const FJORD1_PDF =
 
 test("index.html lastar Plausible utan informasjonskapslar", () => {
   assert.match(html, /Privacy-friendly analytics by Plausible/);
-  assert.match(html, /src="https:\/\/plausible\.io\/js\/pa-zLwKfsUV57HIZfM4j6wLS\.js"/);
+  assert.match(html, /src = "https:\/\/stats\.trandal\.org\/js\/script\.manual\.js"/);
+  assert.match(html, /data-domain", "ruter\.trandal\.org"/);
+  assert.match(html, /data-api", "https:\/\/stats\.trandal\.org\/api\/event"/);
+  assert.doesNotMatch(html, /plausible\.io\/js/);
   assert.match(html, /plausible\.init\(/);
   assert.match(html, /customProperties/);
   assert.match(html, /transformRequest/);
