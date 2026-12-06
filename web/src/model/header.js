@@ -13,6 +13,7 @@ import {
   isVisibleDeparture,
   knownQuays,
   legsForDate,
+  departureQuay,
   nowInfo,
   nowMinutes,
   onRequestTag,
@@ -94,8 +95,13 @@ export function ledeModel(data, ui, memory, now = nowMinutes(), { arrivalShown =
   // AIS er sanninga: seier ferja ved kai (eller i fart) noko anna enn rutetabellen, vinn AIS.
   const status = nowStatus(data, ctx, legs, now, ev, running);
   const info = nowInfo({ status, legs, running, ev, nowMs: Date.now(), today: todayIso(), legsOn: (iso) => legsForDate(iso, ctx), arrivalShown, speedKn: nowSpeed(data, status) });
-  // Neste avgang frå dei same turane som lista: fyrste synlege avgang som ikkje har gått (òg signaltur der fristen er ute).
-  const next = running.find((leg) => isVisibleDeparture(leg) && !hasPassed(leg.departure)) || null;
+  // Same veljar som «No»-kortet (pickNextDeparture): ved kjend kai berre turar derifrå, elles utgått signaltur hoppa over.
+  const next = pickNextDeparture(
+    running.filter((leg) => isVisibleDeparture(leg) && clockMinutes(leg.departure) > now),
+    ev,
+    now,
+    { quay: departureQuay(status) }
+  );
   const liveInfo = liveStatus(status, legs, now, ev, data);
   const stale = signalLogStale(Date.now(), data.signalLog) && legs.some((leg) => leg.signal);
   return {
