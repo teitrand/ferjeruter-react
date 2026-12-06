@@ -452,6 +452,8 @@ function statusEvidence() {
     today,
     live: state.live,
     log: state.signalLog,
+    fixes: [],
+    nowMs: Date.now(),
     cancelledJourneys: state.cancelledJourneys,
     actualDepartures: state.actualDepartures,
     confirmedBooked: state.confirmedBooked,

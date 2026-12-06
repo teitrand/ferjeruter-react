@@ -2,7 +2,7 @@
 // Køyrer òg via test_status.mjs, sidan arbeidsflyta listar testfilene ein og ein.
 import assert from "node:assert/strict";
 import test from "node:test";
-import { departureStateKey, leftOrigin, liveProvesSailed, tripStatus } from "../packages/core/index.js";
+import { departureStateKey, fixFromAis, leftOrigin, liveProvesSailed, liveSailed, QUAY_COORDS, runningLegs, tripStatus } from "../packages/core/index.js";
 
 const DAY = "2026-10-08";
 const J = (n) => `MOR:ServiceJourney:1136_${n}_9150000046000000`;
@@ -390,4 +390,54 @@ test("liveProvesSailed og leftOrigin: ved ei anna kai enn start- og endekaia tel
   assert.equal(liveProvesSailed(underway, VALDEROYA_TRIP, min("12:20")), true);
   const arrived = { ...atStandal, stopName: "Store Kalvøy", atStop: true, latitude: 62.526923, longitude: 6.20374 };
   assert.equal(leftOrigin(arrived, VALDEROYA_TRIP), true);
+});
+
+test("AIS i fart på hoppa-over signaltur tel som bevis for at turen gjekk (Sæbø→Skår)", () => {
+  const day = "2026-12-06";
+  const at = (h, m, s = 0) => Date.UTC(2026, 11, 6, h - 1, m, s);
+  const Sae = QUAY_COORDS["Sæbø"];
+  const Skar = QUAY_COORDS["Skår"];
+  const headingTo = (a, b) => {
+    const rad = (deg) => (deg * Math.PI) / 180;
+    const y = Math.sin(rad(b.longitude - a.longitude)) * Math.cos(rad(b.latitude));
+    const x = Math.cos(rad(a.latitude)) * Math.sin(rad(b.latitude)) - Math.sin(rad(a.latitude)) * Math.cos(rad(b.latitude)) * Math.cos(rad(b.longitude - a.longitude));
+    return ((Math.atan2(y, x) * 180) / Math.PI + 360) % 360;
+  };
+  const toSaebo = leg("Trandal", "Sæbø", "17:15:00", "17:50:00", 713);
+  const toSkar = leg("Sæbø", "Skår", "17:50:00", "18:10:00", 715);
+  const legs = [toSaebo, toSkar];
+  const nowMs = at(17, 50);
+  const fix = fixFromAis({
+    mmsi: 257297400,
+    latitude: Sae.latitude + (Skar.latitude - Sae.latitude) * 0.4,
+    longitude: Sae.longitude + (Skar.longitude - Sae.longitude) * 0.4,
+    sog: 10,
+    cog: headingTo(Sae, Skar),
+    timestamp: nowMs - 10000,
+  });
+  const ids = [J(713), J(715)];
+  const ev = evidence({
+    date: day,
+    today: day,
+    dayLegs: legs,
+    dateLegs: legs,
+    log: logged(
+      ids.map((id) => ({ id, status: "skipped", skippedAt: "2026-12-06T17:07:00+01:00" })),
+      day
+    ),
+    cancelledJourneys: new Set(ids),
+    clockNow: min("17:50"),
+    nowMs,
+    fixes: [fix],
+  });
+  const withoutAis = { ...ev, fixes: [] };
+  assert.equal(tripStatus(toSkar, withoutAis, min("17:50")).kind, "skipped");
+  assert.equal(runningLegs(legs, min("17:50"), withoutAis).length, 0);
+  const status = tripStatus(toSkar, ev, min("17:50"));
+  assert.equal(status.kind, "sailed");
+  assert.equal(status.source, "ais");
+  assert.equal(status.skipped, false);
+  assert.equal(liveSailed(toSkar, ev), true);
+  assert.equal(runningLegs(legs, min("17:50"), ev).map((item) => item.to).join(), "Skår");
+  assert.equal(tripStatus(toSaebo, ev, min("17:50")).kind, "skipped", "berre turen AIS passar");
 });

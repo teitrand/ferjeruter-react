@@ -374,6 +374,19 @@ export function matchCrossingLeg(legs, fix, { previous = null, nowMs = null } = 
   return best;
 }
 
+/**
+ * Turen ein fersk AIS-posisjon i fart høyrer til.
+ * Fyrst `running` (runningLegs). Finnst ingen treff, same match (tidsvindauge,
+ * nær rute, kurs) mot `skipped` (avlyste eller ikkje utførte signalturar).
+ * @returns {{ leg: object, fromSkipped: boolean }|null}
+ */
+export function matchAisCrossing(running, skipped, fix, opts = {}) {
+  const hit = matchCrossingLeg(running, fix, opts);
+  if (hit) return { leg: hit, fromSkipped: false };
+  const fallback = matchCrossingLeg(skipped, fix, opts);
+  return fallback ? { leg: fallback, fromSkipped: true } : null;
+}
+
 /** Berekna framdrift: lineært frå avgang til ankomst i rutetabellen. */
 export function timetableFraction(leg, nowMs) {
   const start = clockMinutes(leg.departure);
@@ -743,7 +756,7 @@ function onReposition(fix, fromQuay, toQuay) {
 }
 
 /** Mot-seiingane over: ny status når AIS og rutetabellen er usamde, elles same objekt. */
-function overrideFromPosition(status, { running, fixes, quays, now, nowMs }) {
+function overrideFromPosition(status, { running, skipped, fixes, quays, now, nowMs }) {
   if (!status || status.signal || status.cancelled) return status;
   // AIS seier at ferja er utanfor ruta: det vinn over rutetabellen, òg når AIS-meldinga er nokre minutt gammal.
   const away = outsideFix(fixes, nowMs);
@@ -795,8 +808,8 @@ function overrideFromPosition(status, { running, fixes, quays, now, nowMs }) {
   }
   if (status.underway) return status;
   if (best.speedKn != null && best.speedKn < AT_QUAY_MAX_KN) return status;
-  const leg = matchCrossingLeg(running, best, { nowMs });
-  if (!leg) {
+  const hit = matchAisCrossing(running, skipped, best, { nowMs });
+  if (!hit) {
     // Fersk AIS i fart i ruteområdet, men ingen planlagd tur passar (ekstratur, eller meir enn 10 min forseinka): ikkje
     // «ligg til kai» eller «ferdig for dagen», og ikkje ein påstått tur.
     if (best.speedKn != null && best.speedKn >= AT_QUAY_MAX_KN && !status.underway) {
@@ -807,7 +820,7 @@ function overrideFromPosition(status, { running, fixes, quays, now, nowMs }) {
   return {
     at: now,
     underway: true,
-    text: t("status.underwayTo", { dest: leg.to }),
+    text: t("status.underwayTo", { dest: hit.leg.to }),
     position: "ais",
   };
 }
