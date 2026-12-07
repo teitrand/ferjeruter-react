@@ -73,18 +73,47 @@ export function onRequestTag(leg, { today = false, booked = false, now = nowMinu
 }
 
 /**
- * Neste avgang ferja faktisk kan ta. Ein signaltur der fristen er ute og ingen bestilling er sett (`tripStatus` «unknown»)
- * går truleg ikkje, og ferja skal ikkje «flytte seg» til han (t.d. frå Standal til Valderøya for ein tur som ikkje er
- * bestilt). Då er neste avgang neste tur som går etter tabellen, t.d. 16:05 frå Standal. Finst ingen slik tur att i dag,
- * blir den første av dei utgåtte signalturane stå (med «fristen er ute»), så vi ikkje seier «første tur i morgon» om det
- * ikkje er sant. Open eller bestilt signaltur, og vanlege turar, gjeld som før.
+ * Kai vi kan avgrense neste avgang til: AIS ved kai (`atQuay`), eller kaia ferja er på veg til ved forflytting (`toQuay`).
+ * Ukjend kai: null, og då gjeld den gamle logikken i `pickNextDeparture`.
+ */
+export function departureQuay(status) {
+  if (status?.atQuay) return quayPlace(status.atQuay);
+  if (status?.toQuay) return quayPlace(status.toQuay);
+  return null;
+}
+
+function isProvenOut(leg, ev, now) {
+  // Ufullstendig ev (t.d. teststubb utan dateLegs) skal ikkje kaste; då er turen ikkje bevist borte.
+  if (!ev) return false;
+  if (ev.messageCancelled?.has?.(`${quayPlace(leg.from)}|${leg.departure}`)) return true;
+  if (!Array.isArray(ev.dateLegs)) return false;
+  const status = tripStatus(leg, ev, now);
+  return Boolean(status.skipped || status.cancelled || status.kind === "skipped" || status.kind === "cancelled");
+}
+
+/**
+ * Neste avgang ferja faktisk kan ta. Når `opts.quay` er sett (AIS eller status seier ferja ved / på veg til ei kjend kai),
+ * tel berre turar frå den kaia. Då står òg ein signaltur der fristen er ute (same merke som statuslinja). Ein tur blir
+ * hoppa over berre når han er bevist skipped eller avlyst; då kjem neste tur frå same kai, ikkje returen frå motsett kai.
+ *
+ * Når kaia er ukjend: ein signaltur der fristen er ute og ingen bestilling er sett (`tripStatus` «unknown») går truleg
+ * ikkje, og ferja skal ikkje «flytte seg» til han (t.d. frå Standal til Valderøya for ein tur som ikkje er bestilt). Då
+ * er neste avgang neste tur som går etter tabellen, t.d. 16:05 frå Standal. Finst ingen slik tur att i dag, blir den
+ * første av dei utgåtte signalturane stå (med «fristen er ute»), så vi ikkje seier «første tur i morgon» om det ikkje
+ * er sant. Open eller bestilt signaltur, og vanlege turar, gjeld som før.
  * @param {object[]} upcoming  komande turar i dag (framleis i `running`), sorterte
  * @param {number} now  minutt sidan midnatt (Oslo)
+ * @param {{ quay?: string|null }} [opts]
  */
-export function pickNextDeparture(upcoming, ev, now) {
+export function pickNextDeparture(upcoming, ev, now, opts = {}) {
   const list = upcoming || [];
-  const expired = (leg) => Boolean(leg.signal) && tripStatus(leg, ev, now).kind === "unknown";
-  return list.find((leg) => !expired(leg)) || list[0] || null;
+  const quay = opts.quay ? quayPlace(opts.quay) : null;
+  const pool = quay ? list.filter((leg) => quayPlace(leg.from) === quay) : list;
+  const skip = (leg) =>
+    isProvenOut(leg, ev, now) ||
+    (!quay && Boolean(leg.signal) && Array.isArray(ev?.dateLegs) && tripStatus(leg, ev, now).kind === "unknown");
+  if (quay) return pool.find((leg) => !skip(leg)) || null;
+  return pool.find((leg) => !skip(leg)) || list[0] || null;
 }
 
 /** «Første tur i morgon 07:40 frå X, om 8 t 47 min · på signal, ring innan 05:40» */
@@ -140,10 +169,8 @@ export function nowInfo({ status, legs, running, ev, nowMs, today, legsOn, arriv
   }
 
   const ahead = ran.filter((leg) => clockMs(leg.departure, nowMs) > nowMs);
-  // Forflytting (t.d. Standal → Valderøya): neste avgang i tabellen frå kaia ferja er på veg til, òg ein signaltur der
-  // ringefristen er passert. Berre visning: turstatus og signalloggen er uendra.
-  const toQuay = status?.toQuay ? quayPlace(status.toQuay) : null;
-  const upcoming = (toQuay && ahead.find((leg) => quayPlace(leg.from) === toQuay)) || pickNextDeparture(ahead, ev, nowMinutes(nowMs));
+  // Same veljar som statuslinja (header.js): ved kjend kai berre turar derifrå, elles den gamle logikken.
+  const upcoming = pickNextDeparture(ahead, ev, nowMinutes(nowMs), { quay: departureQuay(status) });
   const cancelled = visible(legs).find(
     (leg) => clockMs(leg.departure, nowMs) > nowMs && !ran.includes(leg) && isCancelledDeparture(leg, ev)
   );

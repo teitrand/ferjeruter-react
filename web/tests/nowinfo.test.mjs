@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { appVersion } from "../../tests/helpers/version.mjs";
-import { nowInfo, onRequestTag, pickNextDeparture } from "../../packages/core/index.js";
+import { departureQuay, nowInfo, onRequestTag, pickNextDeparture } from "../../packages/core/index.js";
 
 const { setLang } = await import(`../../assets/i18n.js?v=${appVersion()}`);
 
@@ -238,4 +238,50 @@ test("«No»-kortet får turen det viser planen for: neste tur, forseinka tur el
   assert.deepEqual([night.legKind, night.legAhead, night.legDay, night.leg.departure], ["first", 1, "2026-10-10", "06:40:00"]);
   // På overfart og utanfor ruta: ingen plan å vise.
   assert.deepEqual([info(oslo(9, 20, 25), { status: { underway: true, text: "Ferja er på veg mot Standal" } }).leg, info(oslo(9, 12, 14), { status: { outside: true, short: "Ferja er utanfor ruta" } }).leg], [null, null]);
+});
+
+
+// --- 6. des 2026 kl. 19:17: Kvernes ved Standal, header og kort skal velje same tur ---
+
+// Siste kveldsturar sundag på 1136: 20:00 frå Standal har utgått frist, 20:20 frå Trandal er framleis open.
+const SUN_EVE = [
+  leg("Trandal", "Standal", "19:00", "19:15"),
+  sig("Standal", "Trandal", "20:00", "20:15", 60),
+  sig("Trandal", "Standal", "20:20", "20:35", 60),
+  sig("Standal", "Trandal", "20:40", "20:55", 60),
+  sig("Trandal", "Standal", "21:00", "21:15", 60),
+];
+const evSun = (legs = SUN_EVE, extra = {}) =>
+  fullEv(legs, { date: "2026-12-06", today: "2026-12-06", ...extra });
+const at1917 = Date.UTC(2026, 11, 6, 18, 17, 0); // 6. des 2026 19:17 i Europe/Oslo (CET, UTC+1)
+
+test("kl. 19:17 ved Standal: neste avgang er 20:00 frå Standal (utgått frist), ikkje 20:20 frå Trandal", () => {
+  setLang("nn");
+  const upcoming = SUN_EVE.slice(1);
+  const ev = evSun();
+  const atStandal = { short: "Ferja ligg til kai på Standal", atQuay: "Standal" };
+  assert.equal(departureQuay(atStandal), "Standal");
+  // Ukjend kai: same logikk som før, 20:20 er framleis open og vinn over 20:00 med utgått frist.
+  assert.equal(pickNextDeparture(upcoming, ev, minutes(19, 17)).id, "Trandal-20:20");
+  // Ved Standal: 20:00 står, merkt som statuslinja («ringefrist passert»).
+  const next = pickNextDeparture(upcoming, ev, minutes(19, 17), { quay: "Standal" });
+  assert.equal(next.id, "Standal-20:00");
+  assert.equal(onRequestTag(next, { today: true, now: minutes(19, 17) }), "på signal, ringefrist passert");
+  const result = info(at1917, { status: atStandal, legs: SUN_EVE, running: SUN_EVE, today: "2026-12-06", event: ev });
+  assert.equal(result.leg.id, "Standal-20:00");
+  assert.equal(result.legKind, "upcoming");
+  assert.deepEqual(texts(result), ["place: Ferja ligg til kai på Standal", "trip: Overfarta tek 15 min, framme 20:15"]);
+});
+
+test("kl. 19:17 ved Standal, 20:00 er avlyst: neste er 20:40 frå Standal, ikkje returen 20:20 frå Trandal", () => {
+  setLang("nn");
+  const ev = evSun(SUN_EVE, { messageCancelled: new Set(["Standal|20:00:00"]) });
+  const running = SUN_EVE.filter((item) => item.departure !== "20:00:00");
+  const atStandal = { short: "Ferja ligg til kai på Standal", atQuay: "Standal" };
+  assert.equal(pickNextDeparture(SUN_EVE.slice(1), ev, minutes(19, 17), { quay: "Standal" }).id, "Standal-20:40");
+  const result = info(at1917, { status: atStandal, legs: SUN_EVE, running, today: "2026-12-06", event: ev });
+  assert.equal(result.leg.id, "Standal-20:40");
+  assert.equal(result.legKind, "upcoming");
+  assert.ok(texts(result).includes("cancelled: Avgangen 20:00 frå Standal er avlyst"));
+  assert.ok(texts(result).includes("trip: Overfarta tek 15 min, framme 20:55"));
 });
