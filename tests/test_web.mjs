@@ -159,7 +159,7 @@ test("web-modellen: ev og ctx har same felt som i vanilla-appen", () => {
   const ev = statusEvidence(data, ui, memoryOnly(), ctx);
   assert.deepEqual(
     Object.keys(Object.getOwnPropertyDescriptors(ev)).sort(),
-    ["actualDepartures", "cancelledJourneys", "clockNow", "confirmedBooked", "date", "dateLegs", "dayLegs", "live", "log", "messageCancelled", "sailedJourneys", "today"]
+    ["actualDepartures", "cancelledJourneys", "clockNow", "confirmedBooked", "date", "dateLegs", "dayLegs", "fixes", "live", "log", "messageCancelled", "nowMs", "sailedJourneys", "today"]
   );
 });
 

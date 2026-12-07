@@ -11,21 +11,28 @@ import {
   fixAtQuay,
   fixBelongsTo,
   fixFromLive,
+  aisSailedJourneyId,
   knownQuays,
-  matchCrossingLeg,
+  matchAisCrossing,
   runningLegs,
   statusFromPosition,
+  todayIso,
 } from "../../../packages/core/index.js";
-import { statusView } from "./context.js";
+import { planContext, statusEvidence, statusView } from "./context.js";
 
 function within(leg, nowMs, slackMs) {
   return clockMs(leg.departure, nowMs) - slackMs <= nowMs && nowMs < clockMs(leg.arrival, nowMs) + slackMs;
 }
 
+function skippedSignalLegs(legs, running) {
+  return (legs || []).filter((leg) => leg?.signal && !(running || []).includes(leg));
+}
+
 /** Turen sanntidsposisjonen viser (t.d. ei forseinka ferje), om han er i gang no og ikkje alt framme. */
-function liveLeg(running, fixes, nowMs) {
+function liveLeg(running, skipped, fixes, nowMs) {
   for (const fix of fixes) {
-    const leg = matchCrossingLeg(running, fix, { nowMs });
+    const hit = matchAisCrossing(running, skipped, fix, { nowMs });
+    const leg = hit?.leg;
     if (leg && within(leg, nowMs, 15 * 60000) && fixBelongsTo(fix, leg, nowMs) && !fixAtQuay(fix, leg.to)) return leg;
   }
   return null;
@@ -44,7 +51,14 @@ export function positionFixes(data) {
  */
 export function nowStatus(data, ctx, legs, now, ev, running = runningLegs(legs, now, ev)) {
   const status = currentStatus(legs, now, ev, statusView(ctx));
-  return statusFromPosition(status, { running, fixes: positionFixes(data), quays: knownQuays(ctx), now, nowMs: Date.now() });
+  return statusFromPosition(status, {
+    running,
+    skipped: skippedSignalLegs(legs, running),
+    fixes: positionFixes(data),
+    quays: knownQuays(ctx),
+    now,
+    nowMs: Date.now(),
+  });
 }
 
 /**
@@ -63,7 +77,8 @@ export function liveStatus(status, legs, now, ev, data) {
   if (!status?.underway) return { crossing: null, fixes, pending, quays };
   const running = runningLegs(legs, now, ev);
   const nowMs = Date.now();
-  const leg = liveLeg(running, fixes, nowMs) || running.find((item) => within(item, nowMs, 0)) || null;
+  const skipped = skippedSignalLegs(legs, running);
+  const leg = liveLeg(running, skipped, fixes, nowMs) || running.find((item) => within(item, nowMs, 0)) || null;
   return { crossing: leg ? { leg, fixes } : null, fixes, pending, quays };
 }
 
@@ -71,4 +86,16 @@ export function liveStatus(status, legs, now, ev, data) {
 export function nowSpeed(data, status, nowMs = Date.now()) {
   if (!status?.underway || status.atQuay || status.outside) return null;
   return aisSpeed(bestFix(positionFixes(data), nowMs), nowMs);
+}
+
+/**
+ * Hugsa ein hoppa-over signaltur som fersk AIS viser at ferja køyrde, for resten av dagen.
+ * Same mønster som rememberEntur / liveSailedJourneyId.
+ * @param {import("./context.js").Memory} memory
+ */
+export function rememberAisSailed(memory, data, ui, now, nowMs = Date.now()) {
+  const ctx = planContext(data, { ...ui, date: null }, nowMs);
+  const ev = statusEvidence(data, { ...ui, date: null }, memory, ctx);
+  const id = aisSailedJourneyId(ev.dayLegs, now, ev);
+  return id ? memory.rememberSailed(todayIso(), id) : false;
 }

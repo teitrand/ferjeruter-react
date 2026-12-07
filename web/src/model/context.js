@@ -110,6 +110,8 @@ export function statusEvidence(data, ui, memory, ctx = planContext(data, ui)) {
     today,
     live: data.live ?? null,
     log: data.signalLog,
+    fixes: Array.isArray(data.positions) ? data.positions : [],
+    nowMs: ctx.nowMs,
     cancelledJourneys: data.cancelledJourneys ?? EMPTY_SET,
     actualDepartures: data.actualDepartures ?? EMPTY_MAP,
     confirmedBooked: memory.confirmedBooked,

@@ -25,6 +25,7 @@ import { useTheme } from "./hooks/useTheme.js";
 import { useWake } from "./hooks/useWake.js";
 import { hasTimetable, isTodaySelected, memoryOnly, planContext, rememberBookings, selectedDate, statusEvidence } from "./model/context.js";
 import { connectionModel, detailModel, messagesModel, placeFilterModel, staleChoices } from "./model/controls.js";
+import { rememberAisSailed } from "./model/crossing.js";
 import { rememberEntur, withEntur } from "./model/entur.js";
 import { ferryRows } from "./model/ferries.js";
 import { sanntidMode, sanntidUrl, withSanntid } from "./model/sanntid.js";
@@ -192,6 +193,11 @@ export function App({
     if (!hasTimetable(base)) return;
     if (rememberEntur(memory, base, ui, entur)) setMemoryVersion((v) => v + 1);
   }, [memory, base, ui, entur, clockMs]);
+
+  useEffect(() => {
+    if (!hasTimetable(data)) return;
+    if (rememberAisSailed(memory, data, ui, now, clockMs)) setMemoryVersion((v) => v + 1);
+  }, [memory, data, ui, now, clockMs]);
 
   const remember = timeline?.remember;
   useEffect(() => {

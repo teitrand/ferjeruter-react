@@ -770,3 +770,88 @@ test("turen er i gang: ferja i fart på strekninga har turen, ikkje reserveferja
   const before = crossingView({ leg: DOWN, fixes: [parkedEarly], nowMs: oslo(9, 59, 55) });
   assert.equal(before.atQuay, true);
 });
+
+test("statuslinja: hoppa-over signalturar pluss AIS i fart mot Skår gjev «på veg mot Skår»", () => {
+  setLang("nn");
+  // 6. des. 2026, vintertid (UTC+1).
+  const at = (h, m, s = 0) => Date.UTC(2026, 11, 6, h - 1, m, s);
+  const Sae = QUAY_COORDS["Sæbø"];
+  const Skar = QUAY_COORDS["Skår"];
+  const alongSaeboSkar = (f) => ({
+    latitude: Sae.latitude + (Skar.latitude - Sae.latitude) * f,
+    longitude: Sae.longitude + (Skar.longitude - Sae.longitude) * f,
+  });
+  const toSaebo = {
+    id: "MOR:ServiceJourney:1136_713_x#0",
+    from: "Trandal",
+    to: "Sæbø",
+    departure: "17:15:00",
+    arrival: "17:50:00",
+    signal: { minutesBefore: 60, phone: "91 66 93 40" },
+  };
+  const toSkar = {
+    id: "MOR:ServiceJourney:1136_715_x#0",
+    from: "Sæbø",
+    to: "Skår",
+    departure: "17:50:00",
+    arrival: "18:10:00",
+    signal: { minutesBefore: 60, phone: "91 66 93 40" },
+  };
+  const nowMs = at(17, 50);
+  const fix = fixFromAis({
+    mmsi: 257297400,
+    ...alongSaeboSkar(0.4),
+    sog: 10,
+    cog: headingTo(Sae, Skar),
+    timestamp: nowMs - 10000,
+  });
+  const moored = { at: 17 * 60 + 48, underway: false, short: "Ferja ligg til kai på Sæbø", text: "Ferja ligg til kai på Sæbø." };
+  const ctx = { quays: ["Trandal", "Sæbø", "Skår"], now: 17 * 60 + 50, nowMs, fixes: [fix] };
+  // runningLegs droppar hoppa-over turar, så fyrste match finn ingenting.
+  const none = statusFromPosition(moored, { ...ctx, running: [] });
+  assert.equal(none.unscheduled, true);
+  assert.equal(none.text, "Ferja er i fart, men vi finn ingen planlagd tur som passar.");
+  const out = statusFromPosition(moored, { ...ctx, running: [], skipped: [toSaebo, toSkar] });
+  assert.equal(out.text, "Ferja er på veg mot Skår");
+  assert.equal(out.underway, true);
+  assert.equal(out.position, "ais");
+});
+
+test("statuslinja: fersk AIS i fart overstyrer signal- og avlyst-status når ein tur passar", () => {
+  setLang("nn");
+  const at = (h, m, s = 0) => Date.UTC(2026, 11, 6, h - 1, m, s);
+  const Sae = QUAY_COORDS["Sæbø"];
+  const Skar = QUAY_COORDS["Skår"];
+  const alongSaeboSkar = (f) => ({
+    latitude: Sae.latitude + (Skar.latitude - Sae.latitude) * f,
+    longitude: Sae.longitude + (Skar.longitude - Sae.longitude) * f,
+  });
+  const toSkar = {
+    id: "MOR:ServiceJourney:1136_715_x#0",
+    from: "Sæbø",
+    to: "Skår",
+    departure: "17:50:00",
+    arrival: "18:10:00",
+    signal: { minutesBefore: 60, phone: "91 66 93 40" },
+  };
+  const nowMs = at(17, 50);
+  const moving = fixFromAis({
+    mmsi: 257297400,
+    ...alongSaeboSkar(0.4),
+    sog: 10,
+    cog: headingTo(Sae, Skar),
+    timestamp: nowMs - 10000,
+  });
+  const still = { ...moving, speedKn: 0, moored: true };
+  const signal = { at: 17 * 60 + 48, signal: "skipped", short: "Ikkje utført", text: "Ikkje utført." };
+  const cancelled = { at: 17 * 60 + 48, cancelled: true, short: "Avlyst", text: "Avlyst." };
+  const ctx = { running: [], skipped: [toSkar], quays: ["Trandal", "Sæbø", "Skår"], now: 17 * 60 + 50, nowMs };
+  for (const status of [signal, cancelled]) {
+    const out = statusFromPosition(status, { ...ctx, fixes: [moving] });
+    assert.equal(out.text, "Ferja er på veg mot Skår");
+    assert.equal(out.underway, true);
+    assert.equal(out.position, "ais");
+    assert.equal(statusFromPosition(status, { ...ctx, fixes: [still] }), status, "utan fart: uendra");
+    assert.equal(statusFromPosition(status, { ...ctx, skipped: [], fixes: [moving] }).text, status.text, "utan treff: uendra");
+  }
+});

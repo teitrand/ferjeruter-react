@@ -24,7 +24,9 @@
  * - `confirmedBooked`: turar vi før har sett som bestilte i dag (Set)
  * - `messageCancelled`: «Kai|HH:MM:SS» som trafikkmeldingane seier er innstilte (Set)
  * - `clockNow`: klokka no i minutt, for reglar som alltid gjeld no og ikkje `now`
+ * - `fixes`: målte posisjonar (AIS) i dag; `nowMs`: epoke-ms for AIS-treff
  */
+import { AT_QUAY_MAX_KN, bestFix, fixFreshness, matchAisCrossing } from "./crossing.js?v=84";
 import { clockMinutes } from "./time.js?v=84";
 import { quayPlace, sameLeg, serviceJourneyId } from "./legs.js?v=84";
 import { isLiveFresh, leftOrigin, legForLive, liveProvesSailed } from "./live.js?v=84";
@@ -138,8 +140,8 @@ export function liveLeftThisLeg(leg, ev) {
   return leftOrigin(ev.live, monitored) === true;
 }
 
-/** Sanntid har vist at ferja køyrde turen i dag, no eller tidlegare. */
-export function liveSailed(leg, ev) {
+/** Sanntid (Entur eller hugs) har vist at ferja køyrde turen i dag, no eller tidlegare. */
+function liveSailedFromFeed(leg, ev) {
   if (!leg || !isTodayIn(ev)) return false;
   const id = serviceJourneyId(leg.id);
   if (id && ev.sailedJourneys.has(id)) return true;
@@ -148,6 +150,44 @@ export function liveSailed(leg, ev) {
   return Boolean(
     monitored && sameLeg(monitored, leg) && liveProvesSailed(ev.live, monitored, ev.clockNow)
   );
+}
+
+function movingAisFix(ev) {
+  const nowMs = ev.nowMs;
+  if (nowMs == null) return null;
+  const best = bestFix(Array.isArray(ev.fixes) ? ev.fixes : [], nowMs);
+  if (!best || best.source !== "ais" || fixFreshness(best, nowMs) !== "live") return null;
+  if (best.speedKn == null || best.speedKn < AT_QUAY_MAX_KN) return null;
+  return best;
+}
+
+/**
+ * Avlyst eller hoppa-over signaltur som fersk AIS i ruteområdet passar,
+ * berre når ingen tur i `due` (runningLegs utan AIS-tillegget) passar.
+ */
+function aisMatchedSkippedLeg(due, legs, ev) {
+  const fix = movingAisFix(ev);
+  if (!fix) return null;
+  const skipped = (legs || []).filter((leg) => leg?.signal && !due.includes(leg));
+  const hit = matchAisCrossing(due, skipped, fix, { nowMs: ev.nowMs });
+  return hit?.fromSkipped ? hit.leg : null;
+}
+
+function aisProvesSailed(leg, ev) {
+  if (!leg?.signal || !isTodayIn(ev)) return false;
+  const hit = aisMatchedSkippedLeg(dueLegs(ev.dayLegs, ev.clockNow, ev), ev.dayLegs, ev);
+  return Boolean(hit && sameLeg(hit, leg));
+}
+
+/** Sanntid har vist at ferja køyrde turen i dag, no eller tidlegare. Òg AIS mot ein hoppa-over signaltur. */
+export function liveSailed(leg, ev) {
+  return liveSailedFromFeed(leg, ev) || aisProvesSailed(leg, ev);
+}
+
+/** ServiceJourney-id for ein hoppa-over signaltur som fersk AIS viser at ferja køyrde. */
+export function aisSailedJourneyId(legs, now, ev) {
+  const hit = aisMatchedSkippedLeg(dueLegs(legs, now, ev), legs, ev);
+  return hit ? serviceJourneyId(hit.id) || null : null;
 }
 
 /** Turen fersk sanntid viser at ferja køyrde, så appen kan hugse han. */
@@ -163,13 +203,23 @@ export function liveSailedJourneyId(live, now, ev) {
  * (Entur eller loggen) men sett køyrd i sanntid. Då er han «Gått», ikkje «Ikkje utført».
  * Returnerer beviset, eller null.
  */
-function sailedEvidence(leg, ev) {
+function sailedEvidenceFromFeed(leg, ev) {
   if (!leg?.signal) return null;
   if (logStatus(leg, ev) === "gått") {
     return { source: "log", reason: "log-sailed", at: logEntry(leg, ev)?.observedAt || null };
   }
   if (!journeyCancelled(leg, ev.cancelledJourneys) && logStatus(leg, ev) !== "skipped") return null;
-  return liveSailed(leg, ev) ? liveProof(leg, ev, "live-sailed") : null;
+  return liveSailedFromFeed(leg, ev) ? liveProof(leg, ev, "live-sailed") : null;
+}
+
+function sailedEvidence(leg, ev) {
+  const feed = sailedEvidenceFromFeed(leg, ev);
+  if (feed) return feed;
+  if (!leg?.signal) return null;
+  if (!journeyCancelled(leg, ev.cancelledJourneys) && logStatus(leg, ev) !== "skipped") return null;
+  if (!aisProvesSailed(leg, ev)) return null;
+  const fix = movingAisFix(ev);
+  return { source: "ais", reason: "ais-sailed", at: fix ? new Date(fix.at).toISOString() : null };
 }
 
 function liveProof(leg, ev, reason) {
@@ -195,7 +245,7 @@ function departureEvidence(leg, ev) {
   const feed = feedDepartureIso(leg, ev);
   if (feed) return { source: "entur", reason: "entur-departure", at: feed };
   if (liveLeftThisLeg(leg, ev)) return liveProof(leg, ev, "live-left");
-  if (liveSailed(leg, ev)) return liveProof(leg, ev, "live-sailed");
+  if (liveSailedFromFeed(leg, ev)) return liveProof(leg, ev, "live-sailed");
   return null;
 }
 
@@ -296,8 +346,8 @@ export function bookingsSeenInFeed(legs, now, ev) {
  */
 function skipEvidence(leg, live, now, legs, ev) {
   if (!leg?.signal) return null;
-  // Gått (logg eller sanntid) vinn over avlysing.
-  if (signalSailed(leg, ev)) return null;
+  // Gått (logg eller sanntid) vinn over avlysing. Ikkje AIS her: det brukar dueLegs, som les skipEvidence.
+  if (sailedEvidenceFromFeed(leg, ev)) return null;
   const entry = logEntry(leg, ev);
   const fromLog = {
     reason: "cancelled",
@@ -348,10 +398,16 @@ function runningNow(leg, live, legs, ev) {
  * «skipped» berre med bevis: avlyst hos Entur, eller fersk sanntid viser at ferja
  * ikkje gjekk. Elles null («På signal»).
  */
-export function signalVerdict(leg, live, now, legs, ev) {
+function signalVerdictFromFeed(leg, live, now, legs, ev) {
   if (!leg?.signal) return null;
   if (runningNow(leg, live, legs, ev)) return "running";
   return signalSkipReason(leg, live, now, legs, ev) ? "skipped" : null;
+}
+
+export function signalVerdict(leg, live, now, legs, ev) {
+  if (!leg?.signal) return null;
+  if (aisProvesSailed(leg, ev)) return "running";
+  return signalVerdictFromFeed(leg, live, now, legs, ev);
 }
 
 /**
@@ -490,16 +546,24 @@ export function departureStateKey(status, { past = false, departed = false, toda
   return today ? "countdown" : "";
 }
 
-/** Turar som (truleg) køyrer: avlyste og bevist ikkje køyrde signalturar fell bort. */
-export function runningLegs(legs, now, ev) {
+/** Turar som (truleg) køyrer, utan AIS-treff mot hoppa-over signalturar. */
+function dueLegs(legs, now, ev) {
   const cancelled = ev.messageCancelled;
   return (legs || []).filter((leg) => {
     // Sanntid viste at ferja køyrde turen. Det vinn over avlysing.
-    if (liveSailed(leg, ev)) return true;
+    if (liveSailedFromFeed(leg, ev)) return true;
     if (isCancelledDeparture(leg, ev, cancelled) || journeyCancelled(leg, ev.cancelledJourneys)) {
       return false;
     }
-    if (leg.signal && signalVerdict(leg, ev.live, now, legs, ev) === "skipped") return false;
+    if (leg.signal && signalVerdictFromFeed(leg, ev.live, now, legs, ev) === "skipped") return false;
     return true;
   });
+}
+
+/** Turar som (truleg) køyrer: avlyste og bevist ikkje køyrde signalturar fell bort, med mindre AIS viser at dei gjekk. */
+export function runningLegs(legs, now, ev) {
+  const due = dueLegs(legs, now, ev);
+  const extra = aisMatchedSkippedLeg(due, legs, ev);
+  if (!extra || due.some((leg) => sameLeg(leg, extra))) return due;
+  return due.concat([extra]);
 }
