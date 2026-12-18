@@ -22,3 +22,4 @@ export * from "./chrome.js?v=84";
 export * from "./track.js?v=84";
 export * from "./crossing.js?v=84";
 export * from "./nowinfo.js?v=84";
+export * from "./deviation.js?v=84";

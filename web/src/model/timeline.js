@@ -28,6 +28,7 @@ import {
   matchesStop,
   minutesLeft,
   minutesToClock,
+  nextAvailableDeparture,
   nowMinutes,
   pastDepartureCount,
   shiftIso,
@@ -116,7 +117,7 @@ function departureRow(event, status, ctx, ev, now, { today, showArrivals, index 
 const CONTINUE_BELOW = 6;
 const CONTINUE_COUNT = 6;
 
-const NONE = { empty: null, rows: [], pastCount: 0, remember: [], emptyPlace: null };
+const NONE = { empty: null, rows: [], pastCount: 0, remember: [], emptyPlace: null, nextDeparture: null };
 
 /**
  * @param {import("./context.js").AppData} data
@@ -132,8 +133,10 @@ export function buildTimeline(data, ui, memory, { now = nowMinutes(), showArriva
   const ctx = planContext(data, ui);
   const today = ctx.date === ctx.today;
   const dayLegs = legsForDate(ctx.date, ctx);
-  if (!dayLegs.length) return { ...NONE, empty: "empty.noTripsDay" };
   const filters = ui.filters || NO_FILTERS;
+  if (!dayLegs.length) {
+    return { ...NONE, empty: "empty.noTripsDay", nextDeparture: nextAvailableDeparture(ctx.date, ctx, filters) };
+  }
   const ev = statusEvidence(data, ui, memory, ctx);
   const legs = legsForPlaceFilter(filters, ctx.date, ctx, dayLegs);
   const events = timelineEvents(legs, ctx, filters).filter((event) => matchesStop(event, filters));
@@ -178,6 +181,7 @@ export function buildTimeline(data, ui, memory, { now = nowMinutes(), showArriva
     pastCount: pastDepartureCount(events, now, opts),
     remember,
     emptyPlace: !anyDep && (filters.from || filters.to) ? emptyPlaceMessage(filters) : null,
+    nextDeparture: !anyDep && (filters.from || filters.to) ? nextAvailableDeparture(ctx.date, ctx, filters) : null,
   };
 }
 

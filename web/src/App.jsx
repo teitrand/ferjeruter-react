@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
-import { activeMode, appMode, chosenRoute, isMultiFerryRoute, legsForDate, nowMinutes, osloIsoFromMs, shiftIso, todayIso } from "../../packages/core/index.js";
+import { activeMode, appMode, chosenRoute, formatShortDate, isMultiFerryRoute, legsForDate, nowMinutes, osloIsoFromMs, scheduleDeviation, shiftIso, todayIso } from "../../packages/core/index.js";
 import { DayNav } from "./components/DayNav.jsx";
 import { DepartureDialog } from "./components/DepartureDialog.jsx";
 import { FeedbackDialog } from "./components/FeedbackDialog.jsx";
@@ -139,6 +139,10 @@ export function App({
     // memoryVersion: minnet er ein ref, så endringar der må gje ny tidslinje.
     [ready, data, ui, filters, connection.value, memory, now, memoryVersion]
   );
+  const deviation = useMemo(
+    () => (ready ? scheduleDeviation(selectedDate(ui), planContext(data, ui)) : null),
+    [ready, data, ui]
+  );
   // «No»-kortet er eit punkt på tidslinja (berre i dag). Finst ikkje hendinga (t.d. tom liste), står kortet over lista.
   const nowCard =
     ready && todaySelected && lede && !lede.noTrips && lede.card ? <NowCard base={lede.card} live={lede.live} /> : null;
@@ -257,8 +261,22 @@ export function App({
               isToday={isTodaySelected(ui)}
               loading={!ready && status === "loading"}
               error={!ready && status === "error"}
+              deviation={Boolean(deviation?.isDeviation)}
               onDay={(days) => act({ type: "day", days })}
             />
+            {ready && deviation?.upcomingDate ? (
+              <p className="deviation-notice">
+                <button
+                  type="button"
+                  className="deviation-notice-btn"
+                  aria-label={t("deviation.upcomingAria", { date: formatShortDate(deviation.upcomingDate) })}
+                  onClick={() => act({ type: "setDate", date: deviation.upcomingDate })}
+                >
+                  <span>{t("deviation.upcoming", { date: formatShortDate(deviation.upcomingDate) })}</span>
+                  <span className="deviation-notice-arrow" aria-hidden="true">→</span>
+                </button>
+              </p>
+            ) : null}
             {place ? <PlaceFilter place={place} dispatch={act} /> : null}
             {ready ? (
               <ExtrasRow
@@ -283,6 +301,7 @@ export function App({
                 showPast={ui.showPast}
                 onTogglePast={() => act({ type: "togglePast" })}
                 onDetail={(leg) => act({ type: "detail", leg })}
+                onSelectDate={(date) => act({ type: "setDate", date })}
                 nowSlot={nowInTimeline ? nowCard : null}
               />
             ) : null}

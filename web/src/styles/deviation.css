@@ -1,0 +1,121 @@
+/*
+ * Notis om endra rute (heilagdagar o.l.):
+ * - .deviation-pill: lita, roleg merkelapp rett ved datoen på sjølve avviksdagen.
+ * - .deviation-notice-btn: roleg infolinje over rutetabellen 1–7 dagar før første avviksdag.
+ * - .empty-state / .empty-next-btn: tom dag med neste tilgjengelege avgang rett under.
+ * Brukar --info-fg / --info-bg i både lyst og mørkt tema (aldri raudt/gult akutt-varsel).
+ */
+.day-heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem 0.5rem;
+  min-width: 0;
+  flex: 0 1 auto;
+}
+
+.deviation-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.14rem 0.55rem;
+  border-radius: 999px;
+  background: var(--info-bg);
+  color: var(--info-fg);
+  font-size: 0.78rem;
+  font-weight: 600;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+.deviation-notice {
+  margin: 0 0 0.65rem;
+}
+
+.deviation-notice-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 36px;
+  padding: 0.3rem 0.75rem;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  background: var(--info-bg);
+  color: var(--info-fg);
+  font: inherit;
+  font-size: 0.88rem;
+  font-weight: 500;
+  line-height: 1.3;
+  text-align: left;
+  cursor: pointer;
+}
+
+.deviation-notice-btn::after {
+  content: "";
+  position: absolute;
+  inset: -4px -2px;
+}
+
+.deviation-notice-btn:hover {
+  border-color: var(--info);
+}
+
+.deviation-notice-btn:focus-visible {
+  outline: 2px solid var(--water);
+  outline-offset: 2px;
+}
+
+.deviation-notice-arrow {
+  flex: none;
+  font-size: 0.92em;
+}
+
+.empty-state {
+  padding: 1.2rem 0.4rem;
+}
+
+.empty-state .empty {
+  margin: 0;
+  padding: 0;
+}
+
+.empty-next {
+  margin: 0.55rem 0 0;
+  color: var(--muted);
+  font-size: 0.92rem;
+}
+
+.empty-next-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-height: 36px;
+  padding: 0.25rem 0.7rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--card);
+  color: var(--link);
+  font: inherit;
+  font-size: 0.9rem;
+  font-weight: 500;
+  line-height: 1.3;
+  text-align: left;
+  cursor: pointer;
+}
+
+.empty-next-btn::after {
+  content: "";
+  position: absolute;
+  inset: -4px -2px;
+}
+
+.empty-next-btn:hover {
+  border-color: var(--water);
+  background: var(--soft-bg);
+}
+
+.empty-next-btn:focus-visible {
+  outline: 2px solid var(--water);
+  outline-offset: 2px;
+}

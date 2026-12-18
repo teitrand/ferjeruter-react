@@ -2,6 +2,7 @@ import { useEffect, useRef } from "react";
 import { isNoPassengerTrip, telHref } from "../../../packages/core/index.js";
 import { useAnnounce } from "./Announcer.jsx";
 import { CallLink } from "./CallLink.jsx";
+import { formatDay } from "../../../packages/core/index.js";
 import { t } from "./i18n.js";
 
 function PhoneIcon() {
@@ -215,12 +216,34 @@ function NowRow({ slot }) {
   return <div className="timeline-now">{slot}</div>;
 }
 
-function TimelineRows({ timeline, showPast, onTogglePast, onDetail, nowSlot = null }) {
+function NextDepartureLink({ next, onSelectDate }) {
+  const day = formatDay(next.date);
+  const label = t("empty.nextDeparture", { day, time: next.time });
+  if (!onSelectDate) return <p className="empty-next">{label}</p>;
+  return (
+    <p className="empty-next">
+      <button
+        type="button"
+        className="empty-next-btn"
+        aria-label={t("empty.nextDepartureAria", { day, time: next.time })}
+        onClick={() => onSelectDate(next.date)}
+      >
+        <span>{label}</span>
+        <span className="deviation-notice-arrow" aria-hidden="true">→</span>
+      </button>
+    </p>
+  );
+}
+
+function TimelineRows({ timeline, showPast, onTogglePast, onDetail, onSelectDate = null, nowSlot = null }) {
   useDepartureAnnouncements(timeline.rows, timeline.scope);
   if (timeline.empty) {
     return (
       <div className="timeline">
-        <p className="empty">{t(timeline.empty)}</p>
+        <div className="empty-state">
+          <p className="empty">{t(timeline.empty)}</p>
+          {timeline.nextDeparture ? <NextDepartureLink next={timeline.nextDeparture} onSelectDate={onSelectDate} /> : null}
+        </div>
       </div>
     );
   }
@@ -240,7 +263,12 @@ function TimelineRows({ timeline, showPast, onTogglePast, onDetail, nowSlot = nu
           const Row = ROWS[row.kind];
           return Row ? <Row key={row.key} row={row} onDetail={onDetail} /> : null;
         })}
-        {timeline.emptyPlace ? <p className="empty">{timeline.emptyPlace}</p> : null}
+        {timeline.emptyPlace ? (
+          <div className="empty-state">
+            <p className="empty">{timeline.emptyPlace}</p>
+            {timeline.nextDeparture ? <NextDepartureLink next={timeline.nextDeparture} onSelectDate={onSelectDate} /> : null}
+          </div>
+        ) : null}
       </div>
     </>
   );
