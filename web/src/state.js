@@ -44,6 +44,8 @@ export function uiReducer(ui, action) {
       const date = action.days === 0 ? todayIso() : shiftIso(ui.date || todayIso(), action.days);
       return { ...ui, date, showPast: false };
     }
+    case "setDate":
+      return action.date ? { ...ui, date: action.date, showPast: false } : ui;
     case "lang":
       return action.lang === ui.lang ? ui : { ...ui, lang: action.lang };
     case "togglePast":

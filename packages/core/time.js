@@ -93,6 +93,15 @@ export function headingDay(isoDate) {
   return text.charAt(0).toUpperCase() + text.slice(1);
 }
 
+export function formatShortDate(isoDate) {
+  if (!isoDate) return "";
+  const [, month, day] = isoDate.split("-").map(Number);
+  const short = monthsShort()[month - 1] || "";
+  const full = months()[month - 1] || "";
+  const dot = short && full && short.toLowerCase() !== full.toLowerCase() ? "." : "";
+  return t("date.short", { day: String(day), month: short, dot });
+}
+
 export function formatDateOnly(iso) {
   if (!iso) return "";
   const parts = osloParts(new Date(iso));
