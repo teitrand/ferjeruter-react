@@ -8,6 +8,7 @@ export function DayNav({ date, isToday, loading, error = false, deviation = fals
       <button type="button" className="daybtn daybtn-today" disabled={isToday} onClick={() => onDay(0)}>
         {t("day.today")}
       </button>
+      <div className="daynav-step">
       <button type="button" className="daybtn" aria-label={t("day.prev")} onClick={() => onDay(-1)}>
         ‹
       </button>
@@ -20,6 +21,7 @@ export function DayNav({ date, isToday, loading, error = false, deviation = fals
       <button type="button" className="daybtn" aria-label={t("day.next")} onClick={() => onDay(1)}>
         ›
       </button>
+      </div>
     </div>
   );
 }

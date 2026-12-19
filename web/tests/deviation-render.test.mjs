@@ -81,3 +81,11 @@ test("avviksdag utan avgangar viser merkelapp, tom-melding og klikkbar neste avg
   assert.match(html, /Ingen avgangar denne dagen\./);
   assert.match(html, /class="empty-next-btn"[^>]*><span>Neste avgang: laurdag 26\. desember kl\. 10:00<\/span>/);
 });
+
+test("‹ dato › ligg i eiga gruppe som ikkje bryt, med «Endra rute» under datoen", () => {
+  const html = render({ date: "2026-12-26", routeChoice: "1136", lang: "nn" });
+  const step = html.match(/<div class="daynav-step">([\s\S]*?)<\/div><\/div>/);
+  assert.ok(step, "fann ikkje .daynav-step");
+  assert.match(step[1], /aria-label="Førre dag"[\s\S]*day-label[\s\S]*deviation-pill[\s\S]*aria-label="Neste dag"/);
+  assert.doesNotMatch(step[1], /daybtn-today/);
+});
