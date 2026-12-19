@@ -5,11 +5,22 @@
  * - .empty-state / .empty-next-btn: tom dag med neste tilgjengelege avgang rett under.
  * Brukar --info-fg / --info-bg i både lyst og mørkt tema (aldri raudt/gult akutt-varsel).
  */
+/* ‹ dato › held seg alltid på same linje; «I dag» kan bryte ut på eiga linje ved stor tekst.
+ * «Endra rute» ligg under datoen i staden for ved sida av, så pilene aldri blir skilde. */
+.daynav-step {
+  display: flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 0.45rem;
+  flex: 1 1 0;
+  min-width: 0;
+}
+
 .day-heading {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.3rem 0.5rem;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.2rem;
   min-width: 0;
   flex: 0 1 auto;
 }
