@@ -2,7 +2,7 @@
 
 Cloudflare Worker på gratisplanen som gjer Fjord1-trafikkmeldingar ferske for Fergeorakelet.
 
-`GET` hentar Fjord1 sitt Ibexa-view `https://www.fjord1.no/api/ezp/v2/views` (typen `traffic_message`, same kall som `scripts/fetch_trafikkmeldinger.py`) og svarar JSON med CORS. Svaret blir hurtiglagra i 2 minutt (`Cache-Control: public, max-age=120`), så Fjord1 ikkje blir spurt for kvar vitjing. Feil frå Fjord1 blir ståande i 45 sekund, så eit nedetid ikkje utløyser nye POST for kvart nettlesarkall. GrafQL på `www.fjord1.no/graphql` svarar 404 og blir ikkje brukt.
+`GET` les den offentlege HTML-sida `https://www.fjord1.no/trafikkmeldingar` (Ibexa REST-viewet `api/ezp/v2/views` svarar 401 og er stengt) og samanliknar med `https://www.fjord1.no/traffic-message-count`, same regel som `scripts/fetch_trafikkmeldinger.py`: les workeren færre meldingar enn teljaren, svarar han 502 (sida har truleg endra layout). Svaret blir hurtiglagra i 90 sekund (`Cache-Control: public, max-age=90, s-maxage=90`). Feil blir ståande i 45 sekund.
 
 Workeren har ingen cron og treng inga GitHub-løyndom. Han startar ikkje `update-trafikkmeldinger.yml`. Den jobben, med GitHub sin `*/5`-cron, er reserve for `data/trafikkmeldinger.json` og blir ofte køyrd berre nokre gonger i døgnet.
 
@@ -12,7 +12,7 @@ Fila på GitHub blir berre skriven om når meldingane er endra. `fetchedAt` blir
 
 `r.jina.ai` ligg att i nettlesaren berre om dette endepunktet feilar.
 
-Nodane i JSON-svaret har same form som `normalizeFjord1Node` i `assets/app.js` ventar (`id`, `heading`, `content`, `date`, `validFrom.timestamp`, …). Klassifiseringa (1136 / 1135 / kombi) skjer i nettlesaren, ikkje her. `id` er base64 av `DomainContent:<ibexa-id>`, same format som Python-skriptet.
+Nodane i JSON-svaret har same form som `normalizeFjord1Node` i `packages/core/messages.js` ventar (`heading`, `content`, `date` som «DD.MM.YYYY, kl. HH:MM», `validFrom.timestamp`, …), pluss `publishedAt` i ISO med Oslo-offset. Sida har ingen id, så klienten lagar `live:`-id frå overskrift og tekst. Klassifiseringa skjer i nettlesaren.
 
 ## URL
 

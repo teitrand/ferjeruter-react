@@ -6,172 +6,144 @@ import worker, {
   ERROR_CACHE_SECONDS,
   MESSAGES_API_URL,
   buildPayload,
-  contentIdToMessageId,
+  decodeEntities,
   fetchMessages,
   handleRequest,
-  nodeFromContent,
+  htmlToText,
+  parseTrafficPage,
+  publishedIso,
 } from "../cloudflare/trafikkmeldinger/src/index.js";
+import { normalizeFjord1Node, messagesForFilter } from "../packages/core/messages.js";
 
-function field(ident, value) {
-  return { fieldDefinitionIdentifier: ident, fieldValue: value };
+const SOURCE = "https://www.fjord1.no/trafikkmeldingar";
+const COUNT = "https://www.fjord1.no/traffic-message-count";
+
+function block(heading, content, footer) {
+  return `<div class="col-sm-6"><div class="view-type view-type-standard traffic-message">
+\t<div class="fjord1-alert fjord1-alert--warning">
+\t\t<h3 class="fjord1-alert__header"><span class="ezstring-field">${heading}</span></h3>
+
+        <div class="fjord1-alert__content">
+                            <span class="ezstring-field">${content}</span>
+                    </div>
+
+\t\t<div class="fjord1-alert__footer">
+            ${footer}
+\t\t</div>
+\t</div>
+</div></div>`;
 }
 
-function content(id, { content2 = { xml: "<section>ikkje bruk</section>" } } = {}) {
-  return {
-    _id: id,
-    CurrentVersion: {
-      Version: {
-        Fields: {
-          field: [
-            field("heading", "Standal-Trandal-Valderøya-Store Kalvøy"),
-            field("county_number", 15),
-            field("connection_number", 132),
-            field("date", "24.08.2026 12:46:06"),
-            field("content", "Rute 1136: normal drift."),
-            field("content2", content2),
-            field("important_message", false),
-            field("valid_from", { timestamp: 1787568366 }),
-            field("valid_to", { timestamp: 1787654704 }),
-          ],
-        },
-      },
-    },
-  };
-}
+const PAGE = `<html><body>
+${block("Festøya-Hundeidvika", "Rute 1049 Hundeidvika - Festøya: Det blir redusert kapasitet på sambandet (maks. 12 passasjerar) frå kl. 15:30 23.12.2026. Dette gjeld inntil vidare.", "23.12.2026, kl. 15:25")}
+${block("Hareid&ndash;Sulesund", "Rute&nbsp;1068: &laquo;Farleg&raquo; last &amp; redusert kapasitet&#8230; &#x2013; sjå   oppdatering.", "01.07.2026, kl. 09:05")}
+</body></html>`;
 
-function view(hits, count = hits.length) {
-  const searchHit = hits.length === 1 ? hits[0] : hits;
-  return {
-    View: {
-      Result: {
-        count,
-        searchHits: { searchHit },
-      },
-    },
-  };
-}
-
-function hit(id) {
-  return { value: { Content: content(id) } };
-}
-
-test("id-formatet er det same som Python-skriptet", () => {
-  assert.equal(contentIdToMessageId(21874418), "RG9tYWluQ29udGVudDoyMTg3NDQxOA==");
-});
-
-test("nodar hoppar over content2 og bruker plain content", () => {
-  const node = nodeFromContent(content(21870001));
-  assert.equal(node.id, contentIdToMessageId(21870001));
-  assert.equal(node.content, "Rute 1136: normal drift.");
-  assert.equal(node.connectionNumber, 132);
-  assert.deepEqual(node.validFrom, { timestamp: 1787568366 });
-  assert.equal(JSON.stringify(node).includes("ikkje bruk"), false);
-});
-
-test("hentinga bladrar og godtek éin treff som objekt", async () => {
+function mockFetch({ html = PAGE, count = 2, htmlStatus = 200, countFails = false } = {}) {
   const calls = [];
-  const messages = await fetchMessages({
-    fetchImpl: async (url, init) => {
-      calls.push({ url, init });
-      const body = JSON.parse(init.body);
-      const offset = body.ViewInput.Query.offset;
-      assert.equal(body.ViewInput.Query.limit, 50);
-      assert.equal(url, "https://www.fjord1.no/api/ezp/v2/views");
-      const ids = [];
-      for (let id = offset + 1; id <= Math.min(offset + 50, 51); id += 1) ids.push(id);
-      return {
-        ok: true,
-        json: async () => view(ids.map(hit), 51),
-      };
-    },
-  });
-  assert.equal(calls.length, 2);
-  assert.equal(calls[0].init.method, "POST");
-  assert.equal(messages.length, 51);
-  assert.equal(messages[50].id, contentIdToMessageId(51));
-  assert.equal(calls.some((call) => String(call.url).includes("graphql")), false);
+  const fetchImpl = async (url) => {
+    calls.push(String(url));
+    if (url === COUNT) {
+      if (countFails) throw new Error("timeout");
+      return { ok: true, status: 200, json: async () => ({ count }) };
+    }
+    assert.equal(url, SOURCE);
+    return { ok: htmlStatus === 200, status: htmlStatus, text: async () => html };
+  };
+  return { fetchImpl, calls };
+}
+
+test("entitetar og whitespace blir dekoda", () => {
+  assert.equal(decodeEntities("a&ndash;b&nbsp;c&#8230;&#x2014;&amp;&aelig;&oslash;&aring;&ukjend;"), "a\u2013b c\u2026\u2014&æøå&ukjend;");
+  assert.equal(htmlToText("  <b>Hei</b><br/>du &nbsp;\n der "), "Hei du der");
+});
+
+test("publisert-tid får Oslo-offset (vinter +01:00, sommar +02:00)", () => {
+  assert.equal(publishedIso("23.12.2026, kl. 15:25"), "2026-12-23T15:25:00+01:00");
+  assert.equal(publishedIso("01.07.2026, kl. 09:05"), "2026-07-01T09:05:00+02:00");
+  assert.equal(publishedIso("29.03.2026, kl. 03:30"), "2026-03-29T03:30:00+02:00");
+  assert.equal(publishedIso("25.10.2026, kl. 12:00"), "2026-10-25T12:00:00+01:00");
+  assert.equal(publishedIso("ingen dato"), null);
+});
+
+test("sida blir parsa til nodar som normalizeFjord1Node forstår", () => {
+  const nodes = parseTrafficPage(PAGE);
+  assert.equal(nodes.length, 2);
+  assert.equal(nodes[0].heading, "Festøya-Hundeidvika");
+  assert.equal(nodes[0].date, "23.12.2026, kl. 15:25");
+  assert.equal(nodes[1].heading, "Hareid\u2013Sulesund");
+  assert.equal(nodes[1].content, "Rute 1068: «Farleg» last & redusert kapasitet\u2026 \u2013 sjå oppdatering.");
+  const msg = normalizeFjord1Node(JSON.parse(JSON.stringify(nodes[0])));
+  assert.equal(new Date(msg.publishedAt).toISOString(), "2026-12-23T14:25:00.000Z");
+  assert.equal(msg.severity, "capacity");
+  assert.equal(msg.isLocal, true);
+  assert.match(msg.id, /^live:/);
+  assert.equal(msg.validFrom, null);
+  assert.ok(messagesForFilter([msg], "local").some((m) => m.text.includes("1049")));
+});
+
+test("henting les HTML og teljaren", async () => {
+  const { fetchImpl, calls } = mockFetch();
+  const nodes = await fetchMessages({ fetchImpl });
+  assert.equal(nodes.length, 2);
+  assert.deepEqual(calls.sort(), [SOURCE, COUNT].sort());
+});
+
+test("færre meldingar enn teljaren er feil", async () => {
+  await assert.rejects(fetchMessages(mockFetch({ count: 3 })), /Las 2 meldingar.*oppgir 3/);
+  await assert.rejects(fetchMessages(mockFetch({ html: "<html>ny layout</html>", count: 4 })), /Fann ingen meldingar/);
+  assert.equal((await fetchMessages(mockFetch({ html: "<html></html>", count: 0 }))).length, 0);
+  // Teljaren nede: godta det sida gav.
+  assert.equal((await fetchMessages(mockFetch({ countFails: true }))).length, 2);
+  await assert.rejects(fetchMessages(mockFetch({ htmlStatus: 503 })), /svarte 503/);
 });
 
 test("GET svarar JSON med CORS og bruker cachen", async () => {
   const store = new Map();
-  let upstream = 0;
-  const cache = {
-    async match(request) {
-      return store.get(request.url) || null;
-    },
-    async put(request, response) {
-      store.set(request.url, response);
-    },
-  };
-  const fetchImpl = async () => {
-    upstream += 1;
-    return { ok: true, json: async () => view([hit(7)]) };
-  };
-  const now = () => new Date("2026-10-05T12:00:00.000Z");
-  const first = await handleRequest(new Request("https://fergeruter-trafikkmeldinger.fergeruter-teitrand.workers.dev/"), {
-    fetchImpl,
-    cache,
-    now,
-  });
+  const cache = { async match(r) { return store.get(r.url) || null; }, async put(r, res) { store.set(r.url, res); } };
+  const mock = mockFetch();
+  const now = () => new Date("2026-12-23T14:40:00.000Z");
+  const first = await handleRequest(new Request(MESSAGES_API_URL), { fetchImpl: mock.fetchImpl, cache, now });
   assert.equal(first.status, 200);
   assert.equal(first.headers.get("access-control-allow-origin"), "*");
-  assert.equal(first.headers.get("cache-control"), "public, max-age=120");
+  assert.equal(first.headers.get("cache-control"), "public, max-age=90, s-maxage=90");
   const payload = await first.json();
   assert.equal(payload.complete, true);
-  assert.equal(payload.fetchedAt, "2026-10-05T12:00:00.000Z");
-  assert.equal(payload.source, "https://www.fjord1.no/trafikkmeldingar");
-  assert.equal(payload.messages.length, 1);
+  assert.equal(payload.fetchedAt, "2026-12-23T14:40:00.000Z");
+  assert.equal(payload.source, SOURCE);
+  assert.equal(payload.messages.length, 2);
   assert.deepEqual(payload, buildPayload(payload.messages, payload.fetchedAt));
-
-  const second = await handleRequest(
-    new Request("https://fergeruter-trafikkmeldinger.fergeruter-teitrand.workers.dev/?t=1"),
-    { fetchImpl, cache, now }
-  );
-  assert.equal(upstream, 1);
-  assert.equal((await second.json()).messages[0].id, contentIdToMessageId(7));
+  await handleRequest(new Request(MESSAGES_API_URL + "?t=1"), { fetchImpl: mock.fetchImpl, cache, now });
+  assert.equal(mock.calls.length, 2);
 });
 
-test("feil frå Fjord1 blir 502 og blir ståande ein kort stund", async () => {
+test("layoutbrot blir 502 og blir ståande ein kort stund", async () => {
   const store = new Map();
-  let upstream = 0;
-  const cache = {
-    async match(request) {
-      return store.get(request.url) || null;
-    },
-    async put(request, response) {
-      store.set(request.url, response);
-    },
-  };
-  const fetchImpl = async () => {
-    upstream += 1;
-    return {
-      ok: true,
-      json: async () => ({ ErrorMessage: { errorMessage: "nei" } }),
-    };
-  };
-  const response = await handleRequest(new Request("https://example.test/"), { fetchImpl, cache });
+  const cache = { async match(r) { return store.get(r.url) || null; }, async put(r, res) { store.set(r.url, res); } };
+  const mock = mockFetch({ count: 5 });
+  const response = await handleRequest(new Request("https://example.test/"), { fetchImpl: mock.fetchImpl, cache });
   assert.equal(response.status, 502);
-  assert.equal(response.headers.get("cache-control"), `public, max-age=${ERROR_CACHE_SECONDS}`);
+  assert.equal(response.headers.get("cache-control"), `public, max-age=${ERROR_CACHE_SECONDS}, s-maxage=${ERROR_CACHE_SECONDS}`);
   assert.ok(ERROR_CACHE_SECONDS >= 30 && ERROR_CACHE_SECONDS <= 60);
-  assert.match((await response.json()).error, /nei/);
-  assert.equal(store.size, 1);
-
-  const again = await handleRequest(new Request("https://example.test/?t=1"), { fetchImpl, cache });
+  assert.match((await response.json()).error, /oppgir 5/);
+  const again = await handleRequest(new Request("https://example.test/?t=1"), { fetchImpl: mock.fetchImpl, cache });
   assert.equal(again.status, 502);
-  assert.equal(upstream, 1);
-  assert.match((await again.json()).error, /nei/);
+  assert.equal(mock.calls.length, 2);
 });
 
 test("OPTIONS og POST", async () => {
   const options = await handleRequest(new Request("https://example.test/", { method: "OPTIONS" }), {
-    fetchImpl: async () => {
-      throw new Error("skal ikkje hente");
-    },
+    fetchImpl: async () => { throw new Error("skal ikkje hente"); },
   });
   assert.equal(options.status, 204);
   assert.equal(options.headers.get("access-control-allow-origin"), "*");
   const post = await handleRequest(new Request("https://example.test/", { method: "POST" }));
   assert.equal(post.status, 405);
+});
+
+test("workeren brukar ikkje det stengde REST-API-et", () => {
+  const source = readFileSync(new URL("../cloudflare/trafikkmeldinger/src/index.js", import.meta.url), "utf8");
+  assert.equal(source.includes("api/ezp"), false);
 });
 
 test("workeren startar ikkje GitHub-workflowen", () => {
