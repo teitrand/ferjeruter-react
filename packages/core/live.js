@@ -208,6 +208,56 @@ export function segmentPosition(lat, lon, a, b) {
   return { t, distM: Math.hypot(px - t * bx, py - t * by) };
 }
 
+
+/**
+ * Sjøvegen for forflytting mellom Valderøya/Store Kalvøy og Hjørundfjorden (NAIS-spor for Kvernes, des. 2026):
+ * Valderøya → vest for Ålesund → rundt vestspissen av Sula (Breisundet) → Sulafjorden sør for Sula →
+ * Storfjorden ved Festøya → inn Hjørundfjorden. Den rette linja går over land, så korridoren må følgje fjorden.
+ * Rekkjefølgje: frå Valderøya-sida og innover; kaiane sjølve blir lagde til i endane.
+ */
+export const REPOSITION_FJORD_WAYPOINTS = [
+  { latitude: 62.478, longitude: 6.085 }, // vest for Ålesund / Aspøya
+  { latitude: 62.455, longitude: 6.05 }, // Breisundet, nordvest for Sula
+  { latitude: 62.428, longitude: 6.04 }, // vestspissen av Sula
+  { latitude: 62.405, longitude: 6.12 }, // Sulafjorden sør for Sula
+  { latitude: 62.39, longitude: 6.24 }, // Sulafjorden/Storfjorden
+  { latitude: 62.373, longitude: 6.345 }, // Storfjorden ved Festøya
+  { latitude: 62.345, longitude: 6.395 }, // munninga av Hjørundfjorden
+  { latitude: 62.3, longitude: 6.42 }, // Hjørundfjorden nord for Standal
+];
+const OUTER_QUAYS = new Set(["Valderøya", "Store Kalvøy"]);
+const HJORUNDFJORD_QUAYS = new Set(["Standal", "Trandal", "Sæbø", "Skår", "Leknes"]);
+
+/** Fjordvegen frå kai til kai for ytre forflyttingar (begge retningar), elles null. */
+export function repositionPath(fromPlace, toPlace) {
+  const a = QUAY_COORDS[fromPlace];
+  const b = QUAY_COORDS[toPlace];
+  if (!a || !b) return null;
+  if (OUTER_QUAYS.has(fromPlace) && HJORUNDFJORD_QUAYS.has(toPlace)) return [a, ...REPOSITION_FJORD_WAYPOINTS, b];
+  if (HJORUNDFJORD_QUAYS.has(fromPlace) && OUTER_QUAYS.has(toPlace)) return [a, ...[...REPOSITION_FJORD_WAYPOINTS].reverse(), b];
+  return null;
+}
+
+/** Som segmentPosition, men langs ei polylinje: t = framdrift (0–1) langs heile vegen, distM = avstand til næraste stykke. */
+export function polylinePosition(lat, lon, points) {
+  const lengths = [];
+  let total = 0;
+  for (let i = 1; i < points.length; i++) {
+    const len = distanceMeters(points[i - 1].latitude, points[i - 1].longitude, points[i].latitude, points[i].longitude);
+    lengths.push(len);
+    total += len;
+  }
+  let best = null;
+  let before = 0;
+  for (let i = 1; i < points.length; i++) {
+    const hit = segmentPosition(lat, lon, points[i - 1], points[i]);
+    if (!best || hit.distM < best.distM) best = { distM: hit.distM, along: before + hit.t * lengths[i - 1] };
+    before += lengths[i - 1];
+  }
+  if (!best) return { t: 0, distM: Infinity };
+  return { t: total > 0 ? best.along / total : 0, distM: best.distM };
+}
+
 export function distanceMeters(lat1, lon1, lat2, lon2) {
   const radius = 6371000;
   const toRad = (degrees) => (degrees * Math.PI) / 180;
