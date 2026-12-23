@@ -261,21 +261,24 @@ export function App({
               isToday={isTodaySelected(ui)}
               loading={!ready && status === "loading"}
               error={!ready && status === "error"}
-              deviation={Boolean(deviation?.isDeviation)}
               onDay={(days) => act({ type: "day", days })}
             />
-            {ready && deviation?.upcomingDate ? (
-              <p className="deviation-notice">
-                <button
-                  type="button"
-                  className="deviation-notice-btn"
-                  aria-label={t("deviation.upcomingAria", { date: formatShortDate(deviation.upcomingDate) })}
-                  onClick={() => act({ type: "setDate", date: deviation.upcomingDate })}
-                >
-                  <span>{t("deviation.upcoming", { date: formatShortDate(deviation.upcomingDate) })}</span>
-                  <span className="deviation-notice-arrow" aria-hidden="true">→</span>
-                </button>
-              </p>
+            {ready && deviation?.isDeviation ? (
+              <div className="deviation-box" role="status">
+                <span className="deviation-box-icon" aria-hidden="true">!</span>
+                <span className="deviation-box-text">{t("deviation.today")}</span>
+              </div>
+            ) : ready && deviation?.upcomingDate ? (
+              <button
+                type="button"
+                className="deviation-box deviation-box-btn"
+                aria-label={t("deviation.upcomingAria", { date: formatShortDate(deviation.upcomingDate) })}
+                onClick={() => act({ type: "setDate", date: deviation.upcomingDate })}
+              >
+                <span className="deviation-box-icon" aria-hidden="true">!</span>
+                <span className="deviation-box-text">{t("deviation.upcoming", { date: formatShortDate(deviation.upcomingDate) })}</span>
+                <span className="deviation-box-arrow" aria-hidden="true">→</span>
+              </button>
             ) : null}
             {place ? <PlaceFilter place={place} dispatch={act} /> : null}
             {ready ? (
