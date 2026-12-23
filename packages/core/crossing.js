@@ -13,7 +13,7 @@
 import { t } from "../../assets/i18n.js?v=84";
 import { clockMinutes, durationText, hhmm, nowMinutes, osloHm } from "./time.js?v=84";
 import { quayPlace, serviceJourneyId } from "./legs.js?v=84";
-import { QUAY_COORDS, QUAY_RADIUS_M, distanceMeters, nearLeg, segmentPosition } from "./live.js?v=84";
+import { QUAY_COORDS, QUAY_RADIUS_M, distanceMeters, nearLeg, polylinePosition, repositionPath, segmentPosition } from "./live.js?v=84";
 
 /** Yngre enn dette: «Live». */
 export const FIX_FRESH_MS = 60 * 1000;
@@ -749,10 +749,19 @@ function aisQuay(fixes, quays, nowMs) {
 }
 
 export const REPOSITION_CORRIDOR_M = 2000;
+/**
+ * Ligg AIS-posisjonen på vegen fromQuay→toQuay? Ytre forflyttingar (Valderøya/Store Kalvøy ↔ Hjørundfjorden)
+ * følgjer fjordvegen rundt Sula (repositionPath); den rette linja går over land og var 3+ km unna sjøvegen.
+ * Den rette linja blir ikkje brukt for desse: ho går rett over Ålesund sentrum (verkstad/hamn), som skal vere «utanfor ruta».
+ * Andre forflyttingar brukar framleis den rette linja.
+ */
 function onReposition(fix, fromQuay, toQuay) {
   const a = QUAY_COORDS[quayPlace(fromQuay)];
   const b = QUAY_COORDS[quayPlace(toQuay)];
-  return Boolean(a && b) && segmentPosition(fix.latitude, fix.longitude, a, b).distM <= REPOSITION_CORRIDOR_M;
+  if (!a || !b) return false;
+  const path = repositionPath(quayPlace(fromQuay), quayPlace(toQuay));
+  const distM = path ? polylinePosition(fix.latitude, fix.longitude, path).distM : segmentPosition(fix.latitude, fix.longitude, a, b).distM;
+  return distM <= REPOSITION_CORRIDOR_M;
 }
 
 /** Fersk AIS i fart som passar ein tur: «Ferja er på veg mot Y». */
