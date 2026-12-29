@@ -85,7 +85,7 @@ WINDOW_ALSO_RE = re.compile(
 ROUTE_1136_CONNECTION = 132
 
 
-def classify(text: str) -> str:
+def classify(text: str, published: str | None = None, now: datetime | None = None) -> str:
     """Klassifiser meldingstekst: normal, cancelled, delay, capacity eller info."""
     if not text:
         return "info"
@@ -93,16 +93,34 @@ def classify(text: str) -> str:
     has_cancel = bool(CANCEL_RE.search(text))
     has_delay = bool(DELAY_RE.search(text))
     has_capacity = bool(CAPACITY_RE.search(text))
-    if has_cancel and has_normal:
-        return "delay" if has_delay else "normal"
+    if has_normal and has_cancel:
+        match = ACTIVATE_CLOCK_RE.search(text)
+        time = _clock(match.group(1), match.group(2)) if match else None
+        if not time:
+            return "delay" if has_delay else "normal"
+        day = None
+        if published:
+            try:
+                published_at = datetime.fromisoformat(published.replace("Z", "+00:00")).astimezone(OSLO)
+                day = published_at.date()
+            except ValueError:
+                day = None
+        if day:
+            hour, minute, _ = map(int, time.split(":"))
+            # Eit tidspunkt som alt er passert eller lik publiseringstida, gjeld neste dag.
+            if time <= published_at.strftime("%H:%M:%S"):
+                day += timedelta(days=1)
+            normal_at = datetime(day.year, day.month, day.day, hour, minute, tzinfo=OSLO)
+            if (now or datetime.now(timezone.utc)) >= normal_at:
+                return "normal"
     if has_cancel:
         return "cancelled"
     if has_delay:
         return "delay"
-    if has_normal:
-        return "normal"
     if has_capacity:
         return "capacity"
+    if has_normal:
+        return "normal"
     return "info"
 
 
@@ -331,7 +349,7 @@ def normalize_node(node: dict) -> dict:
         "countyNumber": node.get("countyNumber"),
         "connectionNumber": connection,
         "important": bool(node.get("importantMessage")),
-        "severity": classify(text),
+        "severity": classify(text, published or iso_from_ts(valid_from_ts)),
         "isRoute1136": is_route_1136(heading, text, connection),
         "isLocal": local,
         "isRouteControl": is_route_control(heading, text, local),

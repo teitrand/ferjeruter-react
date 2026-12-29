@@ -142,6 +142,28 @@ test("meldingspanelet: stripe med tal og utdrag, detaljar når det er ope", () =
   assert.doesNotMatch(none, /messages-panel/);
 });
 
+test("innstillingsmelding viser raud ramme og innstilt-merke fram til normal drift", async () => {
+  const { normalizeFjord1Node, messagesPanel } = await server.ssrLoadModule("/../packages/core/index.js");
+  const { MessagesPanel } = await server.ssrLoadModule("/src/components/MessagesPanel.jsx");
+  const msg = normalizeFjord1Node({
+    heading: "Standal-Trandal-Valderøya-Store Kalvøy",
+    content: "Rute 1136 Standal-Trandal-Valderøya-Store Kalvøy: På grunn av akutt sykdom blir sambandet innstilt fra 13:10 til 15:45, det er normal drift igjen fra kl 15:45",
+    date: "29.12.2026, kl. 11:45",
+  });
+  // Gammal reservefil eller hurtigbuffer kan framleis ha lagra «normal».
+  const payload = { messages: [{ ...msg, severity: "normal" }] };
+  for (const [time, expected] of [["15:44:00", "cancelled"], ["15:45:00", "normal"]]) {
+    const panel = messagesPanel(payload, "local", "1136", Date.parse(`2026-12-29T${time}+01:00`));
+    const html = renderToString(createElement(MessagesPanel, { panel, route: "1136", expanded: true }));
+    assert.ok(html.includes(`class="card is-${expected}"`), time);
+    assert.ok(html.includes(`class="badge badge-${expected}"`), time);
+    assert.ok(html.includes(`messages-bar is-${expected}`), time);
+  }
+  const css = readFileSync(new URL("assets/styles.css", repo), "utf8");
+  assert.match(css, /\.card\.is-cancelled \{ border-left-color: var\(--stop\)/);
+  assert.match(css, /\.badge-cancelled \{ background: var\(--stop-bg\)/);
+});
+
 test("frå/til, ankomsttider og korrespondanse: kontrollar og rader", () => {
   const html = render({ connections: CONNECTIONS, ui: { filters: { from: "Standal", to: "Leknes" }, connection: "solavagen" } });
   assert.match(html, /<select id="from-stop" class="place-select has-value">/);
