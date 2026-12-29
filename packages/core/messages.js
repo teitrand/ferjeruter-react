@@ -340,18 +340,36 @@ export function parseFjord1Published(dateStr, fallbackTs) {
   return isoFromUnix(fallbackTs);
 }
 
-export function classifyMessage(text) {
+export function classifyMessage(text, published = null, now = Date.now()) {
   if (!text) return "info";
   const hasNormal = NORMAL_RE.test(text);
   const hasCancel = CANCEL_RE.test(text);
   const hasDelay = DELAY_RE.test(text);
   const hasCapacity = CAPACITY_RE.test(text);
-  if (hasCancel && hasNormal) return hasDelay ? "delay" : "normal";
+  if (hasNormal && hasCancel) {
+    const time = activateAtFromText(text);
+    const day = osloIsoFromInstant(published);
+    if (time && day) {
+      const [year, month, date] = day.split("-").map(Number);
+      const [hour, minute] = time.split(":").map(Number);
+      const normalAt = Date.parse(fromOsloWall(year, month, date, hour, minute) || "");
+      if (now >= normalAt) return "normal";
+    }
+  }
   if (hasCancel) return "cancelled";
   if (hasDelay) return "delay";
-  if (hasNormal) return "normal";
   if (hasCapacity) return "capacity";
+  if (hasNormal) return "normal";
   return "info";
+}
+
+/** Lagra og hurtigbufra meldingar kan ha gammal alvorlegheitsgrad. */
+export function withCurrentSeverity(messages, now = Date.now()) {
+  return messages.map((msg) => {
+    if (!msg?.text || !NORMAL_RE.test(msg.text)) return msg;
+    const severity = classifyMessage(msg.text, msg.publishedAt || msg.validFrom || null, now);
+    return severity === msg.severity ? msg : { ...msg, severity };
+  });
 }
 
 export function isRoute1136Message(heading, text, connectionNumber) {
@@ -410,7 +428,7 @@ export function normalizeFjord1Node(node) {
     countyNumber: node?.countyNumber ?? null,
     connectionNumber: connection,
     important: Boolean(node?.importantMessage || node?.important),
-    severity: classifyMessage(text),
+    severity: classifyMessage(text, published || isoFromUnix(validFromTs)),
     isRoute1136: isRoute1136Message(heading, text, connection),
     isLocal: local,
     isRouteControl:
@@ -620,7 +638,7 @@ export function usefulMessageFilters(messages, route) {
  */
 export function messagesPanel(payload, filter, route, now = Date.now()) {
   if (!payload) return { hidden: true, filters: [], filter: "local", messages: [], meta: "" };
-  const all = validMessages(payload.messages || [], now);
+  const all = withCurrentSeverity(validMessages(payload.messages || [], now), now);
   if (!all.some((msg) => msg.isLocal)) return { hidden: true, filters: [], filter: "local", messages: [], meta: "" };
   const filters = usefulMessageFilters(all, route);
   const active = filters.includes(filter) ? filter : "local";

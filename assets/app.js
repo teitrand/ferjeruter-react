@@ -1487,7 +1487,7 @@ function renderMessages() {
     layout.classList.add("is-single");
     return;
   }
-  const all = validMessages(state.messages.messages || []);
+  const all = core.withCurrentSeverity(validMessages(state.messages.messages || []));
   // Utan noko i området tek panelet berre plass.
   const hasLocal = all.some((msg) => msg.isLocal);
   panel.hidden = !hasLocal;
