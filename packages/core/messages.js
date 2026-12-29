@@ -11,8 +11,10 @@ import {
   isoFromUnix,
   osloIsoFromInstant,
   osloIsoFromMs,
+  osloParts,
   parseClockToken,
   parseNumDate,
+  shiftIso,
 } from "./time.js?v=84";
 import { quayPlace } from "./legs.js?v=84";
 import { vesselFromText } from "./live.js?v=84";
@@ -350,7 +352,11 @@ export function classifyMessage(text, published = null, now = Date.now()) {
     const time = activateAtFromText(text);
     const day = osloIsoFromInstant(published);
     if (time && day) {
-      const [year, month, date] = day.split("-").map(Number);
+      const p = osloParts(new Date(published));
+      const publishedTime = `${p.hour}:${p.minute}:${p.second}`;
+      // Eit tidspunkt som alt er passert eller lik publiseringstida, gjeld neste dag.
+      const normalDay = time <= publishedTime ? shiftIso(day, 1) : day;
+      const [year, month, date] = normalDay.split("-").map(Number);
       const [hour, minute] = time.split(":").map(Number);
       const normalAt = Date.parse(fromOsloWall(year, month, date, hour, minute) || "");
       if (now >= normalAt) return "normal";

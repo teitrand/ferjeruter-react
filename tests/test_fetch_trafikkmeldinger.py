@@ -42,6 +42,29 @@ class ClassifyTests(unittest.TestCase):
                     mod.classify(text, "2026-12-29T11:45:00+01:00", now), expected
                 )
 
+    def test_evening_cancellation_rolls_over_to_next_day(self):
+        text = "innstilt resten av kvelden, normal drift igjen frå kl 06:30"
+        for now, expected in (
+            ("2026-12-29T22:05:00+01:00", "cancelled"),
+            ("2026-12-30T06:29:00+01:00", "cancelled"),
+            ("2026-12-30T06:30:00+01:00", "normal"),
+        ):
+            with self.subTest(now=now):
+                self.assertEqual(
+                    mod.classify(text, "2026-12-29T21:00:00+00:00", datetime.fromisoformat(now)),
+                    expected,
+                )
+
+        equal = "innstilt, normal drift igjen frå kl 22:00"
+        self.assertEqual(
+            mod.classify(equal, "2026-12-31T22:00:00+01:00", datetime.fromisoformat("2026-12-31T22:05:00+01:00")),
+            "cancelled",
+        )
+        self.assertEqual(
+            mod.classify(equal, "2026-12-31T22:00:00+01:00", datetime.fromisoformat("2027-01-01T22:00:00+01:00")),
+            "normal",
+        )
+
     def test_cancelled(self):
         text = (
             "Rute 1038 Stårheim - Isane: Grunna driftsproblem vert følgjande "

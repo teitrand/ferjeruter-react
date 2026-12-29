@@ -71,3 +71,32 @@ test("innstilling utan tidspunkt og andre avvik går føre normal drift", () => 
   assert.equal(classifyMessage("Prisendring", published, now), "info");
   assert.equal(classifyMessage(""), "info");
 });
+
+test("kveldsmelding med normal drift neste morgon er innstilt over midnatt", (t) => {
+  const evening = "innstilt resten av kvelden, normal drift igjen frå kl 06:30";
+  for (const [iso, expected] of [
+    ["2026-12-29T22:05:00+01:00", "cancelled"],
+    ["2026-12-30T06:29:00+01:00", "cancelled"],
+    ["2026-12-30T06:30:00+01:00", "normal"],
+  ]) {
+    const now = Date.parse(iso);
+    t.mock.timers.enable({ apis: ["Date"], now });
+    try {
+      // 21:00 UTC er 22:00 i Oslo.
+      assert.equal(classifyMessage(evening, "2026-12-29T21:00:00Z", now), expected, iso);
+      const msg = normalizeFjord1Node({ heading, content: `Rute 1136: ${evening}`, date: "29.12.2026, kl. 22:00" });
+      assert.equal(msg.severity, expected, iso);
+      const panel = messagesPanel(
+        fjord1Payload([{ ...msg, severity: "normal" }], { fetchedAt: iso }),
+        "local", "1136", now
+      );
+      assert.equal(panel.messages[0].severity, expected, iso);
+    } finally {
+      t.mock.timers.reset();
+    }
+  }
+
+  const equal = "innstilt, normal drift igjen frå kl 22:00";
+  assert.equal(classifyMessage(equal, "2026-12-31T22:00:00+01:00", Date.parse("2026-12-31T22:05:00+01:00")), "cancelled");
+  assert.equal(classifyMessage(equal, "2026-12-31T22:00:00+01:00", Date.parse("2027-01-01T22:00:00+01:00")), "normal");
+});

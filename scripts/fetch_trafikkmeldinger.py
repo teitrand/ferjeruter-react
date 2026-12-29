@@ -97,11 +97,15 @@ def classify(text: str, published: str | None = None, now: datetime | None = Non
         match = ACTIVATE_CLOCK_RE.search(text)
         time = _clock(match.group(1), match.group(2)) if match else None
         try:
-            day = datetime.fromisoformat(published.replace("Z", "+00:00")).astimezone(OSLO).date()
+            published_at = datetime.fromisoformat(published.replace("Z", "+00:00")).astimezone(OSLO)
+            day = published_at.date()
         except ValueError:
             day = None
         if time and day:
             hour, minute, _ = map(int, time.split(":"))
+            # Eit tidspunkt som alt er passert eller lik publiseringstida, gjeld neste dag.
+            if time <= published_at.strftime("%H:%M:%S"):
+                day += timedelta(days=1)
             normal_at = datetime(day.year, day.month, day.day, hour, minute, tzinfo=OSLO)
             if (now or datetime.now(timezone.utc)) >= normal_at:
                 return "normal"
