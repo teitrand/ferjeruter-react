@@ -60,11 +60,26 @@ test("reine meldingar om normal drift er normale", () => {
   }
 });
 
-test("innstilling utan tidspunkt og andre avvik går føre normal drift", () => {
+test("innstilling og normal drift utan tidspunkt er normal drift", () => {
+  const now = at("11:45:00");
+  const message = "rutesøket viser innstilt, men det er normal drift";
+  assert.equal(classifyMessage(message), "normal");
+  assert.equal(classifyMessage(message, published, now), "normal");
+  const msg = normalizeFjord1Node({ heading, content: `Rute 1136: ${message}`, date });
+  assert.equal(msg.severity, "normal");
+  const panel = messagesPanel(
+    fjord1Payload([{ ...msg, severity: "cancelled" }], { fetchedAt: published }),
+    "local", "1136", now
+  );
+  assert.equal(panel.messages[0].severity, "normal");
+  assert.equal(classifyMessage("Sambandet er innstilt. Det blir normal drift igjen seinare.", published, now), "normal");
+  assert.equal(classifyMessage("Innstilt. Normal drift igjen fra kl 25:99.", published, now), "normal");
+  assert.equal(classifyMessage("Rutesøket viser innstilt, men det er normal drift med noe forsinkelser.", published, now), "delay");
+});
+
+test("innstilling med tidspunkt utan publiseringsdato og andre avvik går føre normal drift", () => {
   const now = at("16:00:00");
   assert.equal(classifyMessage(text), "cancelled");
-  assert.equal(classifyMessage("Sambandet er innstilt. Det blir normal drift igjen seinare.", published, now), "cancelled");
-  assert.equal(classifyMessage("Innstilt. Normal drift igjen fra kl 25:99.", published, now), "cancelled");
   assert.equal(classifyMessage("Det er normal drift, men pårekn forsinkelser", published, now), "delay");
   assert.equal(classifyMessage("Redusert kapasitet, så normal drift igjen", published, now), "capacity");
   assert.equal(classifyMessage("Sambandet er innstilt inntil vidare", published, now), "cancelled");

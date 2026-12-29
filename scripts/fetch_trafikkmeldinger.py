@@ -93,15 +93,19 @@ def classify(text: str, published: str | None = None, now: datetime | None = Non
     has_cancel = bool(CANCEL_RE.search(text))
     has_delay = bool(DELAY_RE.search(text))
     has_capacity = bool(CAPACITY_RE.search(text))
-    if has_normal and has_cancel and published:
+    if has_normal and has_cancel:
         match = ACTIVATE_CLOCK_RE.search(text)
         time = _clock(match.group(1), match.group(2)) if match else None
-        try:
-            published_at = datetime.fromisoformat(published.replace("Z", "+00:00")).astimezone(OSLO)
-            day = published_at.date()
-        except ValueError:
-            day = None
-        if time and day:
+        if not time:
+            return "delay" if has_delay else "normal"
+        day = None
+        if published:
+            try:
+                published_at = datetime.fromisoformat(published.replace("Z", "+00:00")).astimezone(OSLO)
+                day = published_at.date()
+            except ValueError:
+                day = None
+        if day:
             hour, minute, _ = map(int, time.split(":"))
             # Eit tidspunkt som alt er passert eller lik publiseringstida, gjeld neste dag.
             if time <= published_at.strftime("%H:%M:%S"):

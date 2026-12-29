@@ -21,13 +21,13 @@ spec.loader.exec_module(mod)
 
 
 class ClassifyTests(unittest.TestCase):
-    def test_cancel_without_end_time_overrides_normal(self):
+    def test_normal_overrides_false_innstilt(self):
         text = (
             "Rute 1136 Standal-Trandal-Valderøya-Store Kalvøy: Pga ein feil i "
             "rutesøket på sambandet i dag vise at det er innstilt, men det er "
             "normal drift."
         )
-        self.assertEqual(mod.classify(text), "cancelled")
+        self.assertEqual(mod.classify(text), "normal")
 
     def test_timed_cancellation_before_and_after_end(self):
         text = (
@@ -199,12 +199,12 @@ class RouteModeTests(unittest.TestCase):
         }
         self.assertEqual(mod.normalize_node(node)["routeSwitch"]["time"], "08:15:00")
 
-    def test_normal_drift_overrides_false_innstilt_for_route_mode(self):
+    def test_normal_drift_overrides_false_innstilt(self):
         text = (
             "Rute 1136 Standal-Trandal: Pga ein feil i rutesøket vise at det er "
             "innstilt, men det er normal drift."
         )
-        self.assertEqual(mod.classify(text), "cancelled")
+        self.assertEqual(mod.classify(text), "normal")
         self.assertEqual(mod.route_mode_from_text(text), "1136")
 
     def test_only_1136_cancelled_uses_1135(self):

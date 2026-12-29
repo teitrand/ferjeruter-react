@@ -351,7 +351,8 @@ export function classifyMessage(text, published = null, now = Date.now()) {
   if (hasNormal && hasCancel) {
     const time = activateAtFromText(text);
     const day = osloIsoFromInstant(published);
-    if (time && day) {
+    if (!time) return hasDelay ? "delay" : "normal";
+    if (day) {
       const p = osloParts(new Date(published));
       const publishedTime = `${p.hour}:${p.minute}:${p.second}`;
       // Eit tidspunkt som alt er passert eller lik publiseringstida, gjeld neste dag.
